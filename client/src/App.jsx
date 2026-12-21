@@ -72,7 +72,7 @@ const handleUpload = async (event) => {
     if (!nickname.trim()) return setNotice("상단에서 닉네임을 먼저 입력해 주세요.");
     await likeFilm(film.id, nickname);
     await refreshFilms();
-    if (selected?.id === film.id) setSelected(await (await fetch(`http://localhost:4000/api/films/${film.id}`)).json());
+    if (selected?.id === film.id) setSelected(await (await fetch(`https://night-research-lab.onrender.com/api/films/${film.id}`)).json());
   };
 
   const handleFilmComment = async (event, film) => {
@@ -81,7 +81,7 @@ const handleUpload = async (event) => {
     try {
       await commentFilm(film.id, { nickname: nickname || "익명의 관객", content: form.get("content") });
       event.currentTarget.reset();
-      const updated = await (await fetch(`http://localhost:4000/api/films/${film.id}`)).json();
+      const updated = await (await fetch(`https://night-research-lab.onrender.com/api/films/${film.id}`)).json();
       setSelected(updated);
       await refreshFilms();
     } catch (e) { setNotice(e.message); }
