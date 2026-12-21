@@ -12,12 +12,28 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const uploadDir = path.resolve(here, "../uploads");
 fs.mkdirSync(uploadDir, { recursive: true });
 
+
+
 app.use(cors({
-  origin: [
-    "http://localhost:5173",
-    "https://night-research-lab.vercel.app"
-  ]
+  origin: (origin, callback) => {
+    const allowed =
+      !origin ||
+      origin === "http://localhost:5173" ||
+      origin === "https://night-research-lab.vercel.app" ||
+      (
+        origin.startsWith("https://night-research-") &&
+        origin.endsWith("-chaeheekyung.vercel.app")
+      );
+
+    if (allowed) {
+      callback(null, true);
+    } else {
+      callback(new Error("CORS 허용되지 않은 주소입니다."));
+    }
+  }
 }));
+
+
 app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(uploadDir, {
   setHeaders(res) { res.setHeader("Accept-Ranges", "bytes"); }
