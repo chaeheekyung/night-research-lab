@@ -23,3 +23,20 @@
 .like-btn{border-color:#668a2d;color:#b6f34a}
 .live-dot{background:#b6f34a;box-shadow:0 0 10px #b6f34a}
 @media(max-width:580px){.sort-tabs{width:100%}}
+
+.nickname {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-image {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.nickname button {
+  cursor: pointer;
+}

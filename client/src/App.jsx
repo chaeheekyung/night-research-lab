@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from "react";
 
 import {
   getFilms,
@@ -14,6 +14,14 @@ import {
   viewPost,
   likePost
 } from "./api";
+
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut
+} from "firebase/auth";
+
+import { auth, googleProvider } from "./firebase";
 
 const genres = [
   "전체", "청춘", "로맨스", "드라마", "공포", "호러",
@@ -35,27 +43,78 @@ function App() {
   const [query, setQuery] = useState("");
   const [genre, setGenre] = useState("전체");
   const [sort, setSort] = useState("latest");
-  const [nickname, setNickname] = useState(
-    localStorage.getItem("night-nickname") || ""
-  );
+
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+
   const [selected, setSelected] = useState(null);
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const refreshFilms = async () =>
+  const nickname =
+    user?.displayName || user?.email || "";
+
+  // Firebase 로그인 상태 확인
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Google 로그인
+  const handleGoogleLogin = async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setNotice("Google 계정으로 로그인했습니다.");
+    } catch (e) {
+      console.error(e);
+      setNotice("로그인에 실패했습니다: " + e.message);
+    }
+  };
+
+  // 로그아웃
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      setNotice("로그아웃했습니다.");
+      setSelected(null);
+    } catch (e) {
+      setNotice("로그아웃에 실패했습니다: " + e.message);
+    }
+  };
+
+  // 로그인 확인
+  const requireLogin = () => {
+    if (!user) {
+      setNotice("Google 로그인을 먼저 해주세요.");
+      return false;
+    }
+
+    return true;
+  };
+
+  const refreshFilms = async () => {
     setFilms(await getFilms(query, genre));
+  };
 
-  const refreshPosts = async () =>
+  const refreshPosts = async () => {
     setPosts(await getPosts());
+  };
 
+  // 영화 목록 갱신
   useEffect(() => {
     refreshFilms().catch(e => setNotice(e.message));
   }, [query, genre]);
 
+  // 커뮤니티 목록 갱신
   useEffect(() => {
     refreshPosts().catch(e => setNotice(e.message));
   }, []);
 
+  // 알림 자동 종료
   useEffect(() => {
     if (!notice) return;
 
@@ -64,11 +123,7 @@ function App() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const saveNickname = (value) => {
-    setNickname(value);
-    localStorage.setItem("night-nickname", value);
-  };
-
+  // 영화 정렬
   const sortedFilms = useMemo(() => {
     return [...films].sort((a, b) => {
       if (sort === "popular") {
@@ -82,6 +137,7 @@ function App() {
     });
   }, [films, sort]);
 
+  // 전체 좋아요 수
   const totalLikes = useMemo(
     () =>
       films.reduce(
@@ -95,10 +151,12 @@ function App() {
   const handleUpload = async (event) => {
     event.preventDefault();
 
+    if (!requireLogin()) return;
+
     const currentForm = event.currentTarget;
     const form = new FormData(currentForm);
 
-    form.set("author", nickname || "익명의 창작자");
+    form.set("author", nickname);
 
     setLoading(true);
 
@@ -108,8 +166,8 @@ function App() {
       currentForm.reset();
 
       await refreshFilms();
-      setTab("films");
 
+      setTab("films");
       setNotice("새로운 작품이 연구소 아카이브에 등록됐습니다.");
     } catch (e) {
       setNotice(e.message);
@@ -120,18 +178,21 @@ function App() {
 
   // 영화 좋아요
   const handleLike = async (film) => {
-    if (!nickname.trim()) {
-      return setNotice("상단에서 닉네임을 먼저 입력해 주세요.");
-    }
+    if (!requireLogin()) return;
 
     try {
       await likeFilm(film.id, nickname);
+
       await refreshFilms();
 
       if (selected?.id === film.id) {
         const response = await fetch(
           `https://night-research-lab.onrender.com/api/films/${film.id}`
         );
+
+        if (!response.ok) {
+          throw new Error("영화 정보를 불러오지 못했습니다.");
+        }
 
         setSelected(await response.json());
       }
@@ -144,12 +205,14 @@ function App() {
   const handleFilmComment = async (event, film) => {
     event.preventDefault();
 
+    if (!requireLogin()) return;
+
     const currentForm = event.currentTarget;
     const form = new FormData(currentForm);
 
     try {
       await commentFilm(film.id, {
-        nickname: nickname || "익명의 관객",
+        nickname,
         content: form.get("content")
       });
 
@@ -158,6 +221,10 @@ function App() {
       const response = await fetch(
         `https://night-research-lab.onrender.com/api/films/${film.id}`
       );
+
+      if (!response.ok) {
+        throw new Error("영화 정보를 불러오지 못했습니다.");
+      }
 
       const updated = await response.json();
 
@@ -172,12 +239,14 @@ function App() {
   const handlePost = async (event) => {
     event.preventDefault();
 
+    if (!requireLogin()) return;
+
     const currentForm = event.currentTarget;
     const form = new FormData(currentForm);
 
     try {
       await createPost({
-        nickname: nickname || "익명의 연구원",
+        nickname,
         title: form.get("title"),
         category: form.get("category"),
         content: form.get("content")
@@ -197,6 +266,7 @@ function App() {
     <div className="app-shell">
 
       <header className="topbar">
+
         <a
           className="brand"
           href="#"
@@ -235,20 +305,47 @@ function App() {
           </button>
         </nav>
 
-        <label className="nickname">
-          <span>연구원</span>
-          <input
-            value={nickname}
-            onChange={e => saveNickname(e.target.value)}
-            placeholder="닉네임"
-            maxLength="40"
-          />
-        </label>
+        {/* Google 로그인 */}
+        <div className="nickname">
+          {!authReady ? (
+            <span>로그인 확인 중...</span>
+          ) : user ? (
+            <>
+              {user.photoURL && (
+                <img
+                  src={user.photoURL}
+                  alt="프로필"
+                  className="profile-image"
+                />
+              )}
+
+              <span>
+                {user.displayName || user.email}
+              </span>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+              >
+                로그아웃
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+            >
+              Google 로그인
+            </button>
+          )}
+        </div>
+
       </header>
 
       <main>
 
         <section className="hero">
+
           <div className="hero-kicker">
             <span className="live-dot"></span>
             INDEPENDENT FILM ARCHIVE · EST. 2026
@@ -275,9 +372,11 @@ function App() {
             RESEARCH<br />
             LAB.
           </div>
+
         </section>
 
         <div className="stats-row">
+
           <div>
             <span>ARCHIVED FILMS</span>
             <strong>{String(films.length).padStart(2, "0")}</strong>
@@ -297,6 +396,7 @@ function App() {
             A PLACE FOR<br />
             UNSEEN STORIES.
           </div>
+
         </div>
 
         {notice && (
@@ -311,8 +411,10 @@ function App() {
           <section className="content-section">
 
             <div className="section-heading">
+
               <div>
                 <span className="eyebrow">01 — THE COLLECTION</span>
+
                 <h2>
                   필름 아카이브
                   <span className="red-dot">.</span>
@@ -325,11 +427,13 @@ function App() {
               >
                 작품 등록하기 ↗
               </button>
+
             </div>
 
             <div className="filter-bar">
 
               <div className="sort-tabs">
+
                 <button
                   className={sort === "latest" ? "sort-active" : ""}
                   onClick={() => setSort("latest")}
@@ -343,10 +447,12 @@ function App() {
                 >
                   인기순
                 </button>
+
               </div>
 
               <div className="search-box">
                 <span>⌕</span>
+
                 <input
                   value={query}
                   onChange={e => setQuery(e.target.value)}
@@ -365,21 +471,28 @@ function App() {
                   </button>
                 ))}
               </div>
+
             </div>
 
             {films.length ? (
               <div className="film-grid">
+
                 {sortedFilms.map((film, index) => (
                   <article className="film-card" key={film.id}>
 
                     <button
                       className="film-preview"
                       onClick={async () => {
-                        await viewFilm(film.id);
-                        setSelected({
-                          ...film,
-                          views: (film.views || 0) + 1
-                        });
+                        try {
+                          await viewFilm(film.id);
+
+                          setSelected({
+                            ...film,
+                            views: (film.views || 0) + 1
+                          });
+                        } catch (e) {
+                          setNotice(e.message);
+                        }
                       }}
                     >
                       <video
@@ -393,9 +506,11 @@ function App() {
                       <span className="film-index">
                         NRL — {String(index + 1).padStart(3, "0")}
                       </span>
+
                     </button>
 
                     <div className="film-meta">
+
                       <span>
                         {film.genre} / {dateText(film.createdAt)}
                       </span>
@@ -404,16 +519,22 @@ function App() {
                         ♥ {film.likes?.length || 0}　
                         ◉ {film.views || 0}
                       </span>
+
                     </div>
 
                     <button
                       className="film-title"
                       onClick={async () => {
-                        await viewFilm(film.id);
-                        setSelected({
-                          ...film,
-                          views: (film.views || 0) + 1
-                        });
+                        try {
+                          await viewFilm(film.id);
+
+                          setSelected({
+                            ...film,
+                            views: (film.views || 0) + 1
+                          });
+                        } catch (e) {
+                          setNotice(e.message);
+                        }
                       }}
                     >
                       {film.title}
@@ -425,11 +546,15 @@ function App() {
 
                   </article>
                 ))}
+
               </div>
             ) : (
               <div className="empty-state">
+
                 <span>∅</span>
+
                 <h3>아직 등록된 영화가 없습니다.</h3>
+
                 <p>첫 번째 이야기를 이곳에 남겨주세요.</p>
 
                 <button
@@ -438,6 +563,7 @@ function App() {
                 >
                   첫 작품 등록하기 ↗
                 </button>
+
               </div>
             )}
 
@@ -467,6 +593,7 @@ function App() {
                 />
 
                 <div className="detail-info">
+
                   <span className="eyebrow">
                     {selected.genre} · {dateText(selected.createdAt)}
                     {" "}· 조회 {selected.views || 0}
@@ -489,11 +616,13 @@ function App() {
                   >
                     ♥ 좋아요 {selected.likes?.length || 0}
                   </button>
+
                 </div>
 
               </div>
 
               <aside className="comment-panel">
+
                 <span className="eyebrow">AUDIENCE NOTES</span>
 
                 <h3>
@@ -502,6 +631,7 @@ function App() {
                 </h3>
 
                 <div className="comment-list">
+
                   {(selected.comments || []).map(c => (
                     <div className="comment" key={c.id}>
                       <b>{c.nickname}</b>
@@ -509,6 +639,7 @@ function App() {
                       <time>{dateText(c.createdAt)}</time>
                     </div>
                   ))}
+
                 </div>
 
                 <form
@@ -525,9 +656,11 @@ function App() {
                   <button className="primary-btn">
                     감상 남기기 ↗
                   </button>
+
                 </form>
 
               </aside>
+
             </div>
 
           </section>
@@ -553,6 +686,7 @@ function App() {
 
               <label>
                 작품 제목
+
                 <input
                   name="title"
                   placeholder="영화의 제목"
@@ -565,6 +699,7 @@ function App() {
 
                 <label>
                   감독 / 제작자
+
                   <input
                     name="director"
                     placeholder="이름 또는 팀명"
@@ -575,6 +710,7 @@ function App() {
 
                 <label>
                   장르
+
                   <select name="genre">
                     {genres.slice(1).map(g => (
                       <option key={g}>{g}</option>
@@ -586,6 +722,7 @@ function App() {
 
               <label>
                 작품 소개
+
                 <textarea
                   name="description"
                   placeholder="영화에 담은 이야기와 제작 의도를 들려주세요."
@@ -595,6 +732,7 @@ function App() {
               </label>
 
               <label className="file-drop">
+
                 <input
                   name="video"
                   type="file"
@@ -605,6 +743,7 @@ function App() {
                 <span className="file-symbol">＋</span>
                 <b>영상 파일을 선택하세요</b>
                 <small>MP4 / WebM / MOV · 최대 500MB</small>
+
               </label>
 
               <button
@@ -622,6 +761,7 @@ function App() {
               </p>
 
             </form>
+
           </section>
         )}
 
@@ -630,6 +770,7 @@ function App() {
           <section className="content-section">
 
             <div className="section-heading">
+
               <div>
                 <span className="eyebrow">03 — AFTER HOURS</span>
 
@@ -638,6 +779,7 @@ function App() {
                   <span className="red-dot">.</span>
                 </h2>
               </div>
+
             </div>
 
             <div className="community-layout">
@@ -647,12 +789,14 @@ function App() {
                 className="post-form"
                 onSubmit={handlePost}
               >
+
                 <span className="eyebrow">LEAVE A NOTE</span>
 
                 <h3>무엇이든 이야기해요.</h3>
 
                 <label>
                   분류
+
                   <select name="category">
                     <option>자유</option>
                     <option>제작 질문</option>
@@ -664,6 +808,7 @@ function App() {
 
                 <label>
                   제목
+
                   <input
                     name="title"
                     required
@@ -674,6 +819,7 @@ function App() {
 
                 <label>
                   내용
+
                   <textarea
                     name="content"
                     required
@@ -686,6 +832,7 @@ function App() {
                 <button className="primary-btn">
                   게시글 등록 ↗
                 </button>
+
               </form>
 
               {/* 게시글 목록 */}
@@ -697,10 +844,14 @@ function App() {
                       key={post.id}
                       post={post}
                       nickname={nickname}
+                      isLoggedIn={!!user}
+                      onRequireLogin={requireLogin}
                       onComment={async (id, content) => {
+                        if (!requireLogin()) return;
+
                         try {
                           await commentPost(id, {
-                            nickname: nickname || "익명의 연구원",
+                            nickname,
                             content
                           });
 
@@ -713,15 +864,20 @@ function App() {
                   ))
                 ) : (
                   <div className="empty-state compact">
+
                     <span>∅</span>
+
                     <h3>첫 대화를 기다리고 있어요.</h3>
+
                     <p>
                       제작 고민이나 상영 소식을 공유해 보세요.
                     </p>
+
                   </div>
                 )}
 
               </div>
+
             </div>
 
           </section>
@@ -730,6 +886,7 @@ function App() {
       </main>
 
       <footer>
+
         <div className="footer-brand">
           야간 연구소 <span>夜間硏究所</span>
         </div>
@@ -739,6 +896,7 @@ function App() {
         <span>
           © 2026 NIGHT RESEARCH LAB. ALL STORIES RESERVED.
         </span>
+
       </footer>
 
     </div>
@@ -747,9 +905,19 @@ function App() {
 
 
 // 커뮤니티 게시글 카드
-function PostCard({ post, nickname, onComment }) {
+function PostCard({
+  post,
+  nickname,
+  isLoggedIn,
+  onRequireLogin,
+  onComment
+}) {
   const [open, setOpen] = useState(false);
   const [postData, setPostData] = useState(post);
+
+  useEffect(() => {
+    setPostData(post);
+  }, [post]);
 
   return (
     <article className="post-card">
@@ -773,16 +941,21 @@ function PostCard({ post, nickname, onComment }) {
 
         <button
           onClick={async () => {
+            if (!isLoggedIn) {
+              onRequireLogin();
+              return;
+            }
+
             try {
               const result = await likePost(
                 post.id,
-                nickname || "익명의 연구원"
+                nickname
               );
 
-              setPostData({
-                ...postData,
+              setPostData(prev => ({
+                ...prev,
                 likes: result.likes
-              });
+              }));
             } catch (e) {
               console.error(e);
             }
@@ -797,10 +970,10 @@ function PostCard({ post, nickname, onComment }) {
               if (!open) {
                 const result = await viewPost(post.id);
 
-                setPostData({
-                  ...postData,
+                setPostData(prev => ({
+                  ...prev,
                   views: result.views
-                });
+                }));
               }
 
               setOpen(!open);
@@ -826,6 +999,11 @@ function PostCard({ post, nickname, onComment }) {
           <form
             onSubmit={e => {
               e.preventDefault();
+
+              if (!isLoggedIn) {
+                onRequireLogin();
+                return;
+              }
 
               const currentForm = e.currentTarget;
               const input = currentForm.elements.content;
