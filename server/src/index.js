@@ -12,7 +12,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const uploadDir = path.resolve(here, "../uploads");
 fs.mkdirSync(uploadDir, { recursive: true });
 
-app.use(cors({ origin: "http://localhost:5173" }));
+app.use(cors({
+  origin: [
+    "http://localhost:5173",
+    "https://night-research-lab.vercel.app"
+  ]
+}));
 app.use(express.json({ limit: "2mb" }));
 app.use("/uploads", express.static(uploadDir, {
   setHeaders(res) { res.setHeader("Accept-Ranges", "bytes"); }
